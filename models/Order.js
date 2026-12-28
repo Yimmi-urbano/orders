@@ -4,6 +4,8 @@ const ksuid = require('ksuid');
 const orderSchema = new mongoose.Schema({
     orderNumber: { type: String, unique: true },
     domain: { type: String, required: true },
+    // Cuenta del comprador que hizo el pedido con la sesión iniciada.
+    customerId: { type: String },
     products: { type: [mongoose.Schema.Types.Mixed], default: [] },
     clientInfo: { type: mongoose.Schema.Types.Mixed, default: {} },
     billingInfo: { type: mongoose.Schema.Types.Mixed, default: {} },
@@ -34,6 +36,8 @@ const orderSchema = new mongoose.Schema({
         default: {}
     }
 }, { timestamps: true });
+
+orderSchema.index({ domain: 1, customerId: 1, createdAt: -1 });
 
 orderSchema.pre('save', async function (next) {
     if (!this.isNew) return next();

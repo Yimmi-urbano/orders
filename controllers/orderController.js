@@ -4,14 +4,20 @@ const moment = require('moment-timezone');
 const { notifyOwnerAboutNewOrder } = require('../services/orderNotificationService');
 const { consumeOrderInventory } = require('../services/inventorySaleService');
 const { getDomainTimeZone } = require('../services/domainTimeZoneService');
+const { customerFrom } = require('../services/customerAuth');
+const { signOrderToken, canSee } = require('../services/orderAccess');
 
 exports.createOrder = async (req, res) => {
     try {
         const domain = req.headers['domain'];
         const { products, clientInfo, billingInfo, shippingInfo, currency, total } = req.body;
 
+        // Solo se liga a una cuenta con su sesión: nunca por el correo que venga en el pedido.
+        const customer = customerFrom(req);
+
         const order = new Order({
             domain,
+            ...(customer ? { customerId: customer.id } : {}),
             products,
             clientInfo,
             billingInfo,
@@ -27,7 +33,32 @@ exports.createOrder = async (req, res) => {
             console.error(`No se pudo notificar el pedido ${savedOrder.orderNumber}:`, error.message);
         });
 
-        res.status(201).json(savedOrder);
+        res.status(201).json({ ...savedOrder.toJSON(), accessToken: signOrderToken(savedOrder) });
+    } catch (error) {
+        handleError(res, error);
+    }
+};
+
+exports.getMyOrders = async (req, res) => {
+    try {
+        const customer = customerFrom(req);
+        if (!customer) return res.status(401).json({ status: false, message: 'Tu sesión venció. Inicia sesión otra vez.' });
+
+        const domain = String(req.headers.domain).trim().toLowerCase();
+        const page = Math.max(Math.trunc(Number(req.query.page)) || 1, 1);
+        const limit = 10;
+        const filter = { domain, customerId: customer.id };
+        const [orders, total] = await Promise.all([
+            Order.find(filter)
+                .select('orderNumber total currency createdAt products paymentStatus orderStatus billingInfo')
+                .sort({ createdAt: -1 })
+                .skip((page - 1) * limit)
+                .limit(limit)
+                .lean(),
+            Order.countDocuments(filter),
+        ]);
+
+        res.status(200).json({ status: true, data: orders, pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalRecords: total } });
     } catch (error) {
         handleError(res, error);
     }
@@ -114,7 +145,8 @@ exports.getOrderByDomainAndOrderNumber = async (req, res) => {
         }
 
         const order = await Order.findOne({ domain, orderNumber });
-        if (!order) {
+        // Un pedido ajeno responde igual que uno que no existe.
+        if (!order || !canSee(req, order)) {
             return res.status(404).json({ status: false, message: 'Pedido no encontrado' });
         }
         res.status(200).json(order);
@@ -135,6 +167,17 @@ exports.updatePaymentStatus = async (req, res) => {
         }
         if (!['pending', 'completed', 'failed', 'decline'].includes(typeStatus)) {
             return res.status(400).json({ message: "El estado de pago no es válido." });
+        }
+
+        if (!req.isOwner) {
+            const current = await Order.findOne({ _id: orderId, domain });
+            if (!current || !canSee(req, current)) {
+                return res.status(404).json({ message: "Pedido no encontrado." });
+            }
+            // El comprador no puede cambiar un pedido que ya figura como pagado.
+            if (current.paymentStatus?.typeStatus === 'completed') {
+                return res.status(409).json({ message: "Este pedido ya está pagado." });
+            }
         }
 
         const paymentDate = new Date();
@@ -227,8 +270,9 @@ exports.updateOrderStatus = async (req, res) => {
 
         const statusDate = new Date();
 
-        const updatedOrder = await Order.findByIdAndUpdate(
-            orderId,
+        // El dominio evita que el dueño de una tienda cambie pedidos de otra.
+        const updatedOrder = await Order.findOneAndUpdate(
+            { _id: orderId, domain: req.headers['domain'] },
             {
                 $set: {
                     "orderStatus.typeStatus": typeStatus,
