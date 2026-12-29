@@ -4,7 +4,7 @@ const moment = require('moment-timezone');
 const { notifyOwnerAboutNewOrder } = require('../services/orderNotificationService');
 const { consumeOrderInventory } = require('../services/inventorySaleService');
 const { getDomainTimeZone } = require('../services/domainTimeZoneService');
-const { customerFrom } = require('../services/customerAuth');
+const { customerFrom, ownOrders } = require('../services/customerAuth');
 const { signOrderToken, canSee } = require('../services/orderAccess');
 
 exports.createOrder = async (req, res) => {
@@ -47,7 +47,7 @@ exports.getMyOrders = async (req, res) => {
         const domain = String(req.headers.domain).trim().toLowerCase();
         const page = Math.max(Math.trunc(Number(req.query.page)) || 1, 1);
         const limit = 10;
-        const filter = { domain, customerId: customer.id };
+        const filter = ownOrders(customer, domain);
         const [orders, total] = await Promise.all([
             Order.find(filter)
                 .select('orderNumber total currency createdAt products paymentStatus orderStatus billingInfo')
