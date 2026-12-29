@@ -1,3 +1,4 @@
+const { summarizeCustomers } = require('../services/customerSummary');
 const Order = require('../models/Order');
 const { handleError } = require('../utils/errorHandler');
 const moment = require('moment-timezone');
@@ -61,6 +62,19 @@ exports.getMyOrders = async (req, res) => {
         res.status(200).json({ status: true, data: orders, pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalRecords: total } });
     } catch (error) {
         handleError(res, error);
+    }
+};
+
+// Compradores de la tienda, con o sin cuenta.
+exports.getCustomers = async (req, res) => {
+    try {
+        const orders = await Order.find({ domain: req.headers['domain'] }, 'clientInfo total currency paymentStatus createdAt')
+            .sort({ createdAt: -1 })
+            .lean();
+        res.status(200).json({ status: true, data: summarizeCustomers(orders) });
+    } catch (error) {
+        console.error('[clientes]', error.message);
+        res.status(500).json({ status: false, message: 'No se pudo obtener la lista de clientes.' });
     }
 };
 
