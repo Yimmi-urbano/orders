@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const { customerFrom } = require('./customerAuth');
+const { customerFrom, owns } = require('./customerAuth');
 
 const CACHE_MS = 2 * 60 * 1000;
 const DOMAINS_URL = 'https://api-domain.creceidea.pe/domains/my/domain';
@@ -84,7 +84,7 @@ function createGuards(options) {
 function canSee(req, order) {
     if (req.isOwner) return true;
     if (req.orderToken) return req.orderToken.orderNumber === order.orderNumber;
-    return Boolean(req.customer && order.customerId && req.customer.id === order.customerId);
+    return Boolean(req.customer && owns(req.customer, order));
 }
 
 module.exports = { signOrderToken, createGuards, canSee };
