@@ -9,6 +9,7 @@ const { requireOwner, requireOrderAccess } = createGuards();
 // Crear un pedido es lo único abierto; todo lo que devuelve datos pide token.
 router.post('/', validateDomain, orderController.createOrder);
 router.get('/mine', validateDomain, orderController.getMyOrders);
+router.get('/customers', validateDomain, requireOwner, orderController.getCustomers);
 router.get('/list', validateDomain, requireOwner, orderController.getOrders);
 router.put('/:orderId/payment-status', validateDomain, requireOrderAccess, orderController.updatePaymentStatus);
 router.post('/:orderId/inventory-sync', validateDomain, requireOwner, orderController.syncInventory);
